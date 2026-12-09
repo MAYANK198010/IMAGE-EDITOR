@@ -314,3 +314,19 @@
   .frameforge-workspace .property-tabs.resize-tabs button{font-size:7px;gap:2px;padding:8px 1px}
   .frameforge-workspace .resize-percent-quick{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+
+.frameforge-workspace .apply-bounds-button{border:1px solid #7163a8;border-radius:6px;background:#28223e;color:#e3dcff;padding:9px 8px;font-size:10px}
+.frameforge-workspace .apply-bounds-button:hover{background:#342b50}
+.frameforge-workspace .custom-ratio-row{display:grid;grid-template-columns:1fr 10px 1fr 54px;align-items:end;gap:5px}
+.frameforge-workspace .custom-ratio-row>span{align-self:center;margin-top:17px;color:#8e97a6;text-align:center}
+.frameforge-workspace .custom-ratio-row button{height:32px;border:0;border-radius:6px;background:#594e89;color:#f4f0ff;padding:0 5px;font-size:9px}
+.frameforge-workspace .crop-anchor-actions{display:flex;flex-direction:column;gap:7px}
+.frameforge-workspace .crop-anchor-actions>span{font-size:10px;color:#aeb6c4}
+.frameforge-workspace .crop-anchor-actions>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.frameforge-workspace .crop-anchor-actions button{border:1px solid #343b49;border-radius:5px;background:#191d27;color:#aeb7c6;padding:7px 3px;font-size:9px}
+.frameforge-workspace .crop-anchor-actions button:hover{border-color:#8c7bd8;color:#ece6ff}
+@media(max-width:520px){
+  .frameforge-workspace .custom-ratio-row{grid-template-columns:1fr 8px 1fr 48px}
+  .frameforge-workspace .custom-ratio-row button{font-size:8px}
+}
