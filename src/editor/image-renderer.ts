@@ -281,7 +281,16 @@ export function renderImageDocument(
   canvas: HTMLCanvasElement,
   image: HTMLImageElement,
   documentState: ImageEditDocument,
-  options: { scale?: number; selection?: boolean; previewOriginal?: boolean } = {},
+  options: {
+    scale?: number;
+    targetWidth?: number;
+    targetHeight?: number;
+    resizeMode?: "contain" | "cover" | "stretch";
+    background?: string | null;
+    resampling?: "nearest" | "balanced" | "high";
+    selection?: boolean;
+    previewOriginal?: boolean;
+  } = {},
 ) {
   const scale = Math.max(0.1, options.scale ?? 1);
   const { width: sourceWidth, height: sourceHeight } = rotatedDimensions(image, documentState.rotation);
@@ -290,16 +299,23 @@ export function renderImageDocument(
   const cropY = Math.round(crop.y * sourceHeight);
   const outputWidth = Math.max(1, Math.round(crop.width * sourceWidth * scale));
   const outputHeight = Math.max(1, Math.round(crop.height * sourceHeight * scale));
-  const ctx = canvas.getContext("2d", { alpha: true });
+  const hasTargetSize = Number.isFinite(options.targetWidth) && Number.isFinite(options.targetHeight) && (options.targetWidth ?? 0) > 0 && (options.targetHeight ?? 0) > 0;
+  const workingCanvas = hasTargetSize ? document.createElement("canvas") : canvas;
+  const ctx = workingCanvas.getContext("2d", { alpha: true });
   if (!ctx) return;
-  canvas.width = outputWidth;
-  canvas.height = outputHeight;
+  workingCanvas.width = outputWidth;
+  workingCanvas.height = outputHeight;
+  const smoothing = options.resampling !== "nearest";
+  ctx.imageSmoothingEnabled = smoothing;
+  ctx.imageSmoothingQuality = options.resampling === "balanced" ? "medium" : "high";
 
   const transformed = document.createElement("canvas");
   transformed.width = sourceWidth;
   transformed.height = sourceHeight;
   const transformedContext = transformed.getContext("2d");
   if (!transformedContext) return;
+  transformedContext.imageSmoothingEnabled = smoothing;
+  transformedContext.imageSmoothingQuality = options.resampling === "balanced" ? "medium" : "high";
   transformedContext.save();
   transformedContext.translate(sourceWidth / 2, sourceHeight / 2);
   transformedContext.rotate((options.previewOriginal ? 0 : documentState.rotation) * Math.PI / 180);
@@ -389,6 +405,39 @@ export function renderImageDocument(
       ctx.restore();
     }
   }
+  if (hasTargetSize) {
+    const targetWidth = Math.round(clamp(options.targetWidth ?? 1, 1, 16000));
+    const targetHeight = Math.round(clamp(options.targetHeight ?? 1, 1, 16000));
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const outputContext = canvas.getContext("2d", { alpha: true });
+    if (!outputContext) return;
+    outputContext.imageSmoothingEnabled = options.resampling !== "nearest";
+    outputContext.imageSmoothingQuality = options.resampling === "balanced" ? "medium" : "high";
+    outputContext.clearRect(0, 0, targetWidth, targetHeight);
+    if (options.background) {
+      outputContext.fillStyle = options.background;
+      outputContext.fillRect(0, 0, targetWidth, targetHeight);
+    }
+    const mode = options.resizeMode ?? "contain";
+    if (mode === "stretch") {
+      outputContext.drawImage(workingCanvas, 0, 0, targetWidth, targetHeight);
+    } else {
+      const factor = mode === "cover"
+        ? Math.max(targetWidth / workingCanvas.width, targetHeight / workingCanvas.height)
+        : Math.min(targetWidth / workingCanvas.width, targetHeight / workingCanvas.height);
+      const drawWidth = workingCanvas.width * factor;
+      const drawHeight = workingCanvas.height * factor;
+      outputContext.drawImage(
+        workingCanvas,
+        (targetWidth - drawWidth) / 2,
+        (targetHeight - drawHeight) / 2,
+        drawWidth,
+        drawHeight,
+      );
+    }
+  }
+
 }
 
 export function defaultLayerBase(name: string): LayerBase {
