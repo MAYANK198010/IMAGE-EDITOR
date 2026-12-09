@@ -521,6 +521,7 @@ export default function ImageStudio({ onStatus }: Props) {
 
       let blob: Blob;
       let actualQuality = quality / 100;
+      let exportNotice = "";
       const targetKB = Number(targetFileSizeKB);
       if (targetFileSizeKB.trim() && Number.isFinite(targetKB) && targetKB > 0 &&
           (exportFormat === "image/jpeg" || exportFormat === "image/webp" || exportFormat === "image/avif")) {
@@ -546,12 +547,12 @@ export default function ImageStudio({ onStatus }: Props) {
         } else {
           blob = await canvasToBlob(output, exportFormat, 0.2);
           actualQuality = 0.2;
-          onStatus("Target file size could not be reached. Exporting the smallest available quality instead.");
+          exportNotice = "Target size could not be reached; exported at minimum quality.";
         }
       } else {
         blob = await canvasToBlob(output, exportFormat, quality / 100);
         if (blob.type !== exportFormat) {
-          throw new Error("This browser does not support the selected export format. Choose PNG, JPEG or WebP.");
+          throw new Error("This browser does not support the selected export format. Choose a supported format.");
         }
       }
 
@@ -564,7 +565,8 @@ export default function ImageStudio({ onStatus }: Props) {
       const sizeLabel = (blob.size / 1024).toFixed(1) + " KB";
       downloadBlob(blob, imageName.replace(/\.[^.]+$/, "") + "-" + outputWidth + "x" + outputHeight + "." + extension);
       setLastExportBytes(blob.size);
-      onStatus("Export complete · " + outputWidth + " × " + outputHeight + "px · " + sizeLabel + " · " + Math.round(actualQuality * 100) + "% quality · " + ppi + " PPI");
+      const qualityLabel = exportFormat === "image/png" ? "lossless" : Math.round(actualQuality * 100) + "% quality";
+      onStatus("Export complete · " + outputWidth + " × " + outputHeight + "px · " + sizeLabel + " · " + qualityLabel + " · " + ppi + " PPI" + (exportNotice ? " · " + exportNotice : ""));
     } catch (error) {
       onStatus(error instanceof Error ? error.message : "The browser could not export this image. Try a smaller size.");
     } finally {
