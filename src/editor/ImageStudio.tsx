@@ -53,6 +53,7 @@ export default function ImageStudio({ onStatus }: Props) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [imageTab, setImageTab] = useState<"resize" | "layers" | "effects" | "crop" | "export">("resize");
   const [exportFormat, setExportFormat] = useState<"image/png" | "image/jpeg" | "image/webp" | "image/avif">("image/png");
+  const [quality, setQuality] = useState(92);
   const [outputWidth, setOutputWidth] = useState(1920);
   const [outputHeight, setOutputHeight] = useState(1080);
   const [aspectLocked, setAspectLocked] = useState(true);
