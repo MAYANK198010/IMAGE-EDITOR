@@ -11,8 +11,8 @@ Image Resize Tool focuses on resizing, cropping, image adjustments, editable ove
 | Category | Available functionality | Notes |
 |---|---|---|
 | Import | Local image file picker and drag-and-drop | Browser-supported image formats |
-| Resize/export dimensions | Original, 1920px, 2560px and 3840px long-edge presets | Output dimensions constrained by browser/device memory |
-| Crop | Original, Free, 1:1, 4:5, 16:9 and 9:16 presets | Numeric controls for crop dimensions and position; no draggable crop marquee |
+| Resize/export dimensions | Exact pixel width/height, ratio lock, percentage, Original, Full HD, 2K, 4K, Square, Portrait and Story presets | 1–16,000px per edge and 100MP safety cap |
+| Crop | Original, Free, 1:1, 4:5, 3:4, 3:2, 4:3, 16:9, 9:16 and 21:9 presets | Numeric crop controls; draggable crop marquee is still not implemented |
 | Transform | Rotate and horizontal/vertical flip | Non-destructive document state before export |
 | Layers | Text, image, shape and frame layers | Select, drag, resize, reorder, hide, lock, duplicate and delete |
 | Layer appearance | Opacity, rotation and blend modes | Normal, Multiply, Screen, Overlay, Lighten and Darken |
@@ -23,7 +23,12 @@ Image Resize Tool focuses on resizing, cropping, image adjustments, editable ove
 | Finishing effects | Vignette and film grain | Adjustable intensity |
 | Presets | Original, Mono, Warm, Cool, Fade, Punch, Vintage, Dream and Negative | Preset-based image looks |
 | History | Undo, redo and original-image comparison | Image document editing history |
-| Export formats | PNG, JPEG and WebP | JPEG/WebP quality controls |
+| Export formats | PNG, JPEG, WebP and AVIF when browser-supported | Encoder capability checked; JPEG/WebP/AVIF quality controls |
+| Resize modes | Fit/Contain, Fill/Cover and Stretch | Background is configurable for empty canvas areas |
+| Resampling | Nearest neighbour, balanced and high browser smoothing | Uses Canvas 2D smoothing controls; not a custom Lanczos kernel |
+| Print settings | PPI selection and calculated print width/height | PNG pHYs and JPEG JFIF density metadata are embedded |
+| File size | Target KB quality search for JPEG/WebP/AVIF | Best achievable quality is selected; PNG target size is not adjustable |
+| Metadata and colour | Normalized canvas export and browser sRGB canvas pipeline | Original EXIF/ICC metadata is removed by canvas re-encoding, not preserved |
 
 ## Not currently implemented
 
