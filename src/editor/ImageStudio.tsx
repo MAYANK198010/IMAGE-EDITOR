@@ -59,6 +59,12 @@ export default function ImageStudio({ onStatus }: Props) {
   const [aspectLocked, setAspectLocked] = useState(true);
   const [resizePercent, setResizePercent] = useState(100);
   const [resizeMode, setResizeMode] = useState<"contain" | "cover" | "stretch">("contain");
+  const [fitAlignment, setFitAlignment] = useState<"center" | "top" | "bottom" | "left" | "right">("center");
+  const [maxWidth, setMaxWidth] = useState(1920);
+  const [maxHeight, setMaxHeight] = useState(1080);
+  const [allowUpscale, setAllowUpscale] = useState(false);
+  const [customCropWidth, setCustomCropWidth] = useState(16);
+  const [customCropHeight, setCustomCropHeight] = useState(9);
   const [resampling, setResampling] = useState<"high" | "balanced" | "nearest">("high");
   const [ppi, setPpi] = useState(300);
   const [backgroundMode, setBackgroundMode] = useState<"transparent" | "white" | "black" | "custom">("transparent");
@@ -126,6 +132,7 @@ export default function ImageStudio({ onStatus }: Props) {
         targetWidth: previewDimensions.width,
         targetHeight: previewDimensions.height,
         resizeMode,
+        alignment: fitAlignment,
         background,
         resampling,
         selection: !showOriginal,
@@ -433,6 +440,35 @@ export default function ImageStudio({ onStatus }: Props) {
     setLastExportBytes(null);
   };
 
+  const applyMaxBounds = () => {
+    if (!croppedSourceSize.width || !croppedSourceSize.height) return;
+    const maxW = clamp(Math.round(maxWidth || 1), 1, 16000);
+    const maxH = clamp(Math.round(maxHeight || 1), 1, 16000);
+    const factor = Math.min(maxW / croppedSourceSize.width, maxH / croppedSourceSize.height, allowUpscale ? 100 : 1);
+    setOutputWidth(Math.max(1, Math.round(croppedSourceSize.width * factor)));
+    setOutputHeight(Math.max(1, Math.round(croppedSourceSize.height * factor)));
+    setAspectLocked(true);
+    setResizeMode("contain");
+    setFitAlignment("center");
+    setLastExportBytes(null);
+  };
+
+  const applyCustomCropRatio = () => {
+    if (!image) return;
+    const ratioWidth = clamp(Math.round(customCropWidth || 1), 1, 1000);
+    const ratioHeight = clamp(Math.round(customCropHeight || 1), 1, 1000);
+    const dimensions = rotatedDimensions(image, doc.rotation);
+    const imageRatio = dimensions.width / dimensions.height;
+    const targetRatio = ratioWidth / ratioHeight;
+    const width = targetRatio > imageRatio ? 1 : targetRatio / imageRatio;
+    const height = targetRatio > imageRatio ? imageRatio / targetRatio : 1;
+    commit((current) => ({
+      ...current,
+      crop: { x: (1 - width) / 2, y: (1 - height) / 2, width, height },
+    }));
+    onStatus("Custom crop ratio applied: " + ratioWidth + ":" + ratioHeight);
+  };
+
   const applyDimensionPreset = (preset: "original" | "hd" | "2k" | "4k" | "square" | "portrait" | "story") => {
     const sizes = {
       original: croppedSourceSize,
@@ -558,6 +594,7 @@ export default function ImageStudio({ onStatus }: Props) {
         targetWidth: outputWidth,
         targetHeight: outputHeight,
         resizeMode,
+        alignment: fitAlignment,
         background,
         resampling,
         selection: false,
@@ -724,6 +761,15 @@ export default function ImageStudio({ onStatus }: Props) {
               ] as const).map(([label, value]) => <button key={value} onClick={() => applyDimensionPreset(value)} disabled={!image}>{label}</button>)}
             </div>
             <div className="resize-section-divider"/>
+            <div className="resize-subheading">FIT WITHIN MAXIMUM BOUNDS</div>
+            <div className="resize-dimensions-grid">
+              <label className="field-control">Maximum width<input type="number" min="1" max="16000" value={maxWidth} onChange={(event) => setMaxWidth(clamp(Number(event.target.value), 1, 16000))} disabled={!image}/></label>
+              <label className="field-control">Maximum height<input type="number" min="1" max="16000" value={maxHeight} onChange={(event) => setMaxHeight(clamp(Number(event.target.value), 1, 16000))} disabled={!image}/></label>
+            </div>
+            <label className="check-setting"><input type="checkbox" checked={allowUpscale} onChange={(event) => setAllowUpscale(event.target.checked)} disabled={!image}/> Allow upscaling above original size</label>
+            <button className="apply-bounds-button" onClick={applyMaxBounds} disabled={!image}>Fit within {maxWidth} × {maxHeight}</button>
+
+            <div className="resize-section-divider"/>
             <div className="resize-subheading">PERCENTAGE RESIZE</div>
             <div className="resize-percent-row">
               <input aria-label="Resize percentage" type="number" min="1" max="800" value={resizePercent} onChange={(event) => setResizePercent(clamp(Number(event.target.value), 1, 800))} disabled={!image}/>
@@ -745,12 +791,17 @@ export default function ImageStudio({ onStatus }: Props) {
                 </button>
               ))}
             </div>
+            <label className="field-control">Canvas alignment
+              <select value={fitAlignment} onChange={(event) => setFitAlignment(event.target.value as typeof fitAlignment)}>
+                <option value="center">Center</option><option value="top">Top</option>
+                <option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option>
+              </select>
+            </label>
             <div className="resize-section-divider"/>
             <div className="resize-subheading">PRINT SIZE</div>
             <label className="field-control">Resolution (PPI)
-              <select value={ppi} onChange={(event) => setPpi(Number(event.target.value))}>
-                {[72, 96, 150, 200, 240, 300, 600].map((value) => <option value={value} key={value}>{value} PPI</option>)}
-              </select>
+              <input type="number" min="1" max="2400" value={ppi} onChange={(event) => setPpi(clamp(Number(event.target.value) || 1, 1, 2400))}/>
+              <small>Common values: 72, 96, 150, 200, 240, 300 and 600 PPI</small>
             </label>
             <div className="print-size-card">
               <div><span>Print width</span><strong>{(outputWidth / ppi).toFixed(2)} in</strong></div>
@@ -881,6 +932,25 @@ export default function ImageStudio({ onStatus }: Props) {
             <div className="property-heading"><strong>Crop & framing</strong><button onClick={() => setCropRatio("original")} disabled={!image}>Reset</button></div>
             <div className="crop-ratios">
               {(["original", "free", "1:1", "4:5", "3:4", "3:2", "4:3", "16:9", "9:16", "21:9"] as const).map((ratio) => <button key={ratio} onClick={() => setCropRatio(ratio)} disabled={!image}>{ratio === "original" ? "Original" : ratio === "free" ? "Free" : ratio}</button>)}
+            </div>
+            <div className="custom-ratio-row">
+              <label className="field-control">Custom ratio width<input type="number" min="1" max="1000" value={customCropWidth} onChange={(event) => setCustomCropWidth(Number(event.target.value))} disabled={!image}/></label>
+              <span>:</span>
+              <label className="field-control">Custom ratio height<input type="number" min="1" max="1000" value={customCropHeight} onChange={(event) => setCustomCropHeight(Number(event.target.value))} disabled={!image}/></label>
+              <button onClick={applyCustomCropRatio} disabled={!image}>Apply</button>
+            </div>
+            <div className="crop-anchor-actions">
+              <span>Crop anchor</span>
+              <div>
+                <button onClick={() => updateCrop("x", 0)} disabled={!image}>Left</button>
+                <button onClick={() => updateCrop("x", (1 - doc.crop.width) / 2)} disabled={!image}>Center</button>
+                <button onClick={() => updateCrop("x", 1 - doc.crop.width)} disabled={!image}>Right</button>
+              </div>
+              <div>
+                <button onClick={() => updateCrop("y", 0)} disabled={!image}>Top</button>
+                <button onClick={() => updateCrop("y", (1 - doc.crop.height) / 2)} disabled={!image}>Middle</button>
+                <button onClick={() => updateCrop("y", 1 - doc.crop.height)} disabled={!image}>Bottom</button>
+              </div>
             </div>
             {([
               ["Width", "width"],
