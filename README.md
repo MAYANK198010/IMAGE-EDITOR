@@ -5,10 +5,10 @@ A browser-based image resize and editing application. Images are processed local
 ## Resize and crop
 
 - Import a local image using the file picker or drag-and-drop.
-- Crop presets: Original, Free, 1:1, 4:5, 3:4, 3:2, 4:3, 16:9, 9:16 and 21:9.
-- Resize to exact pixel width and height, lock/unlock aspect ratio, or resize by percentage.
+- Crop presets: Original, Free, 1:1, 4:5, 3:4, 3:2, 4:3, 16:9, 9:16 and 21:9, plus a custom ratio and left/centre/right/top/middle/bottom crop anchors.
+- Resize to exact pixel width and height, lock/unlock aspect ratio, resize by percentage, or fit within maximum width/height bounds with optional upscaling.
 - Fit/Contain, Fill/Cover and Stretch output modes, with Original, Full HD, 2K, 4K, Square, Portrait and Story presets.
-- Choose nearest-neighbour, balanced or high browser smoothing; set PPI and calculate print size.
+- Choose nearest-neighbour, balanced or high browser smoothing; set custom PPI and calculate print size.
 - Set transparent, white, black or custom output backgrounds; optimise JPEG/WebP/AVIF quality toward a target file size where supported.
 - Adjust crop width, height, horizontal position and vertical position.
 - Rotate and flip the image.
