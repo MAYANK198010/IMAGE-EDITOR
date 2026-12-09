@@ -104,16 +104,37 @@ export default function ImageStudio({ onStatus }: Props) {
     return () => { cancelled = true; element.onload = null; element.onerror = null; URL.revokeObjectURL(imageUrl); };
   }, [imageUrl, onStatus]);
 
+  const previewDimensions = useMemo(() => {
+    const longest = Math.max(outputWidth, outputHeight, 1);
+    const factor = Math.min(1, 1400 / longest);
+    return {
+      width: Math.max(1, Math.round(outputWidth * factor)),
+      height: Math.max(1, Math.round(outputHeight * factor)),
+    };
+  }, [outputWidth, outputHeight]);
+
   useEffect(() => {
     if (!image) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const background = backgroundMode === "white" ? "#ffffff"
+      : backgroundMode === "black" ? "#000000"
+      : backgroundMode === "custom" ? backgroundColor
+      : exportFormat === "image/jpeg" ? "#ffffff" : null;
     try {
-      renderImageDocument(canvas, image, doc, { selection: !showOriginal, previewOriginal: showOriginal });
+      renderImageDocument(canvas, image, doc, {
+        targetWidth: previewDimensions.width,
+        targetHeight: previewDimensions.height,
+        resizeMode,
+        background,
+        resampling,
+        selection: !showOriginal,
+        previewOriginal: showOriginal,
+      });
     } catch (error) {
       onStatus(error instanceof Error ? `Preview error: ${error.message}` : "Could not render the image preview.");
     }
-  }, [image, doc, showOriginal, onStatus]);
+  }, [image, doc, showOriginal, onStatus, previewDimensions, resizeMode, resampling, backgroundMode, backgroundColor, exportFormat]);
 
   useEffect(() => () => {
     overlayUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -262,22 +283,22 @@ export default function ImageStudio({ onStatus }: Props) {
   const onCanvasPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     const canvas = event.currentTarget;
     if (!canvas.width || !canvas.height) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * (canvas.width / rect.width);
-    const y = (event.clientY - rect.top) * (canvas.height / rect.height);
+    const { x, y } = mapPreviewPoint(event.clientX, event.clientY, canvas);
+    const sourceWidth = croppedSourceSize.width || canvas.width;
+    const sourceHeight = croppedSourceSize.height || canvas.height;
     const active = doc.layers.find((layer) => layer.id === doc.selectedLayerId);
     let targetId: string | null = null;
     let resizing = false;
 
     if (active && !active.locked) {
-      const right = (active.x + active.width) * canvas.width;
-      const bottom = (active.y + active.height) * canvas.height;
+      const right = (active.x + active.width) * sourceWidth;
+      const bottom = (active.y + active.height) * sourceHeight;
       if (Math.abs(x - right) < 18 && Math.abs(y - bottom) < 18) {
         targetId = active.id;
         resizing = true;
       }
     }
-    if (!targetId) targetId = hitTestLayer(doc.layers, x, y, canvas.width, canvas.height);
+    if (!targetId) targetId = hitTestLayer(doc.layers, x, y, sourceWidth, sourceHeight);
 
     if (!targetId) {
       setDoc((current) => ({ ...current, selectedLayerId: null }));
@@ -296,11 +317,11 @@ export default function ImageStudio({ onStatus }: Props) {
     const drag = dragRef.current;
     const canvas = event.currentTarget;
     if (!drag || !canvas.width || !canvas.height) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * (canvas.width / rect.width);
-    const y = (event.clientY - rect.top) * (canvas.height / rect.height);
-    const dx = (x - drag.startX) / canvas.width;
-    const dy = (y - drag.startY) / canvas.height;
+    const { x, y } = mapPreviewPoint(event.clientX, event.clientY, canvas);
+    const sourceWidth = croppedSourceSize.width || canvas.width;
+    const sourceHeight = croppedSourceSize.height || canvas.height;
+    const dx = (x - drag.startX) / sourceWidth;
+    const dy = (y - drag.startY) / sourceHeight;
 
     setDoc((current) => ({
       ...current,
@@ -361,6 +382,29 @@ export default function ImageStudio({ onStatus }: Props) {
       height: Math.max(1, Math.round(size.height * doc.crop.height)),
     };
   }, [image, doc.rotation, doc.crop.width, doc.crop.height]);
+
+  const mapPreviewPoint = (clientX: number, clientY: number, canvas: HTMLCanvasElement) => {
+    const rect = canvas.getBoundingClientRect();
+    const outputX = (clientX - rect.left) * (canvas.width / rect.width);
+    const outputY = (clientY - rect.top) * (canvas.height / rect.height);
+    const sourceWidth = croppedSourceSize.width || canvas.width;
+    const sourceHeight = croppedSourceSize.height || canvas.height;
+    if (resizeMode === "stretch") {
+      return {
+        x: outputX * sourceWidth / canvas.width,
+        y: outputY * sourceHeight / canvas.height,
+      };
+    }
+    const factor = resizeMode === "cover"
+      ? Math.max(canvas.width / sourceWidth, canvas.height / sourceHeight)
+      : Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight);
+    const drawWidth = sourceWidth * factor;
+    const drawHeight = sourceHeight * factor;
+    return {
+      x: (outputX - (canvas.width - drawWidth) / 2) / factor,
+      y: (outputY - (canvas.height - drawHeight) / 2) / factor,
+    };
+  };
 
   const updateOutputWidth = (value: number) => {
     const width = clamp(Math.round(value || 1), 1, 16000);
@@ -629,7 +673,7 @@ export default function ImageStudio({ onStatus }: Props) {
             </div>
           )}
           <div className="studio-canvas-footer">
-            <span>{image ? `${canvasRef.current?.width ?? image.naturalWidth} × ${canvasRef.current?.height ?? image.naturalHeight} px` : "No image loaded"}</span>
+            <span>{image ? outputWidth.toLocaleString() + " × " + outputHeight.toLocaleString() + " px output" : "No image loaded"}</span>
             <span>{doc.layers.length} editable layer{doc.layers.length === 1 ? "" : "s"}</span>
           </div>
         </div>
