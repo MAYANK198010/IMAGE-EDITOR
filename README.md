@@ -5,7 +5,11 @@ A browser-based image resize and editing application. Images are processed local
 ## Resize and crop
 
 - Import a local image using the file picker or drag-and-drop.
-- Crop presets: Original, Free, 1:1, 4:5, 16:9 and 9:16.
+- Crop presets: Original, Free, 1:1, 4:5, 3:4, 3:2, 4:3, 16:9, 9:16 and 21:9.
+- Resize to exact pixel width and height, lock/unlock aspect ratio, or resize by percentage.
+- Fit/Contain, Fill/Cover and Stretch output modes, with Original, Full HD, 2K, 4K, Square, Portrait and Story presets.
+- Choose nearest-neighbour, balanced or high browser smoothing; set PPI and calculate print size.
+- Set transparent, white, black or custom output backgrounds; optimise JPEG/WebP/AVIF quality toward a target file size where supported.
 - Adjust crop width, height, horizontal position and vertical position.
 - Rotate and flip the image.
 - Export at original resolution, Full HD (1920px), 2K (2560px) or 4K (3840px on the longest edge).
@@ -33,7 +37,7 @@ Layer masks, smart selections, brush retouching, healing, liquify, AI object rem
 - JPEG with adjustable quality
 - WebP with adjustable quality
 
-Large images and 4K output can require substantial device memory. Actual maximum dimensions depend on the browser and device.
+Large images and 4K output can require substantial device memory. Output dimensions are limited to 16,000px per edge and 100 megapixels. PNG/JPEG exports embed the selected PPI density; canvas re-encoding removes original EXIF and embedded ICC metadata. AVIF depends on browser encoder support.
 
 ## Technology
 
