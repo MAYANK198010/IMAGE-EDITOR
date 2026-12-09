@@ -51,10 +51,21 @@ export default function ImageStudio({ onStatus }: Props) {
   const [future, setFuture] = useState<ImageEditDocument[]>([]);
   const [zoom, setZoom] = useState(1);
   const [showOriginal, setShowOriginal] = useState(false);
-  const [imageTab, setImageTab] = useState<"layers" | "effects" | "crop" | "export">("layers");
-  const [exportFormat, setExportFormat] = useState<"image/png" | "image/jpeg" | "image/webp">("image/png");
-  const [exportSize, setExportSize] = useState<"original" | "1080" | "2k" | "4k">("original");
-  const [quality, setQuality] = useState(92);
+  const [imageTab, setImageTab] = useState<"resize" | "layers" | "effects" | "crop" | "export">("resize");
+  const [exportFormat, setExportFormat] = useState<"image/png" | "image/jpeg" | "image/webp" | "image/avif">("image/png");
+  const [outputWidth, setOutputWidth] = useState(1920);
+  const [outputHeight, setOutputHeight] = useState(1080);
+  const [aspectLocked, setAspectLocked] = useState(true);
+  const [resizePercent, setResizePercent] = useState(100);
+  const [resizeMode, setResizeMode] = useState<"contain" | "cover" | "stretch">("contain");
+  const [resampling, setResampling] = useState<"high" | "balanced" | "nearest">("high");
+  const [ppi, setPpi] = useState(300);
+  const [backgroundMode, setBackgroundMode] = useState<"transparent" | "white" | "black" | "custom">("transparent");
+  const [backgroundColor, setBackgroundColor] = useState("#ffffff");
+  const [targetFileSizeKB, setTargetFileSizeKB] = useState("");
+  const [lastExportBytes, setLastExportBytes] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const baseInputRef = useRef<HTMLInputElement>(null);
@@ -76,6 +87,10 @@ export default function ImageStudio({ onStatus }: Props) {
     element.onload = () => {
       if (cancelled) return;
       setImage(element);
+      setOutputWidth(element.naturalWidth);
+      setOutputHeight(element.naturalHeight);
+      setResizePercent(100);
+      setLastExportBytes(null);
       setDoc(INITIAL_DOCUMENT);
       setHistory([]);
       setFuture([]);
@@ -133,6 +148,7 @@ export default function ImageStudio({ onStatus }: Props) {
       return;
     }
     setImage(null);
+    setSourceFile(file);
     setImageUrl(URL.createObjectURL(file));
     setImageName(file.name);
     setZoom(1);
@@ -203,7 +219,7 @@ export default function ImageStudio({ onStatus }: Props) {
     onStatus("Filter preset applied");
   };
 
-  const setCropRatio = (ratio: "original" | "free" | "1:1" | "4:5" | "16:9" | "9:16") => {
+  const setCropRatio = (ratio: "original" | "free" | "1:1" | "4:5" | "3:4" | "3:2" | "4:3" | "16:9" | "9:16" | "21:9") => {
     if (!image || ratio === "free") return;
     if (ratio === "original") {
       commit((current) => ({ ...current, crop: FULL_CROP }));
@@ -211,7 +227,8 @@ export default function ImageStudio({ onStatus }: Props) {
     }
     const dimensions = rotatedDimensions(image, doc.rotation);
     const imageRatio = dimensions.width / dimensions.height;
-    const target = ratio === "1:1" ? 1 : ratio === "4:5" ? 4 / 5 : ratio === "16:9" ? 16 / 9 : 9 / 16;
+    const ratios: Record<Exclude<typeof ratio, "original" | "free">, number> = { "1:1": 1, "4:5": 4 / 5, "3:4": 3 / 4, "3:2": 3 / 2, "4:3": 4 / 3, "16:9": 16 / 9, "9:16": 9 / 16, "21:9": 21 / 9 };
+    const target = ratios[ratio];
     const width = target > imageRatio ? 1 : target / imageRatio;
     const height = target > imageRatio ? imageRatio / target : 1;
     commit((current) => ({
@@ -334,32 +351,226 @@ export default function ImageStudio({ onStatus }: Props) {
     onStatus("Layer removed");
   };
 
-  const exportImage = () => {
+
+  const croppedSourceSize = useMemo(() => {
+    if (!image) return { width: 0, height: 0 };
+    const size = rotatedDimensions(image, doc.rotation);
+    return {
+      width: Math.max(1, Math.round(size.width * doc.crop.width)),
+      height: Math.max(1, Math.round(size.height * doc.crop.height)),
+    };
+  }, [image, doc.rotation, doc.crop.width, doc.crop.height]);
+
+  const updateOutputWidth = (value: number) => {
+    const width = clamp(Math.round(value || 1), 1, 16000);
+    setOutputWidth(width);
+    if (aspectLocked && outputWidth > 0 && outputHeight > 0) {
+      setOutputHeight(clamp(Math.round(width / (outputWidth / outputHeight)), 1, 16000));
+    }
+    setLastExportBytes(null);
+  };
+
+  const updateOutputHeight = (value: number) => {
+    const height = clamp(Math.round(value || 1), 1, 16000);
+    setOutputHeight(height);
+    if (aspectLocked && outputWidth > 0 && outputHeight > 0) {
+      setOutputWidth(clamp(Math.round(height * (outputWidth / outputHeight)), 1, 16000));
+    }
+    setLastExportBytes(null);
+  };
+
+  const applyPercent = (value = resizePercent) => {
+    if (!croppedSourceSize.width || !croppedSourceSize.height) return;
+    const factor = clamp(value, 1, 800) / 100;
+    setOutputWidth(clamp(Math.round(croppedSourceSize.width * factor), 1, 16000));
+    setOutputHeight(clamp(Math.round(croppedSourceSize.height * factor), 1, 16000));
+    setAspectLocked(true);
+    setLastExportBytes(null);
+  };
+
+  const applyDimensionPreset = (preset: "original" | "hd" | "2k" | "4k" | "square" | "portrait" | "story") => {
+    const sizes = {
+      original: croppedSourceSize,
+      hd: { width: 1920, height: 1080 },
+      "2k": { width: 2560, height: 1440 },
+      "4k": { width: 3840, height: 2160 },
+      square: { width: 1080, height: 1080 },
+      portrait: { width: 1080, height: 1350 },
+      story: { width: 1080, height: 1920 },
+    };
+    const size = sizes[preset];
+    if (size.width && size.height) {
+      setOutputWidth(size.width);
+      setOutputHeight(size.height);
+      setAspectLocked(false);
+      setResizeMode("contain");
+      setLastExportBytes(null);
+    }
+  };
+
+  const canvasToBlob = (canvas: HTMLCanvasElement, type: string, qualityValue: number): Promise<Blob> =>
+    new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("The browser could not encode this image format."));
+      }, type, type === "image/png" ? undefined : qualityValue);
+    });
+
+  const crc32 = (bytes: Uint8Array) => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+
+  const addPpiMetadata = async (blob: Blob): Promise<Blob> => {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (blob.type === "image/png" && bytes.length > 33) {
+      const chunk = new Uint8Array(21);
+      const view = new DataView(chunk.buffer);
+      view.setUint32(0, 9, false);
+      chunk.set([112, 72, 89, 115], 4);
+      const pixelsPerMeter = Math.round(ppi / 0.0254);
+      view.setUint32(8, pixelsPerMeter, false);
+      view.setUint32(12, pixelsPerMeter, false);
+      chunk[16] = 1;
+      view.setUint32(17, crc32(chunk.subarray(4, 17)), false);
+      const ihdrLength = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, false);
+      const insertAt = 8 + 12 + ihdrLength;
+      const result = new Uint8Array(bytes.length + chunk.length);
+      result.set(bytes.subarray(0, insertAt), 0);
+      result.set(chunk, insertAt);
+      result.set(bytes.subarray(insertAt), insertAt + chunk.length);
+      return new Blob([result], { type: "image/png" });
+    }
+
+    if (blob.type === "image/jpeg" && bytes.length > 2) {
+      const jfif = new Uint8Array([
+        0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00,
+        0x01, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      ]);
+      const dpi = clamp(Math.round(ppi), 1, 65535);
+      let result = bytes;
+      let segmentIndex = 2;
+      let found = false;
+      while (segmentIndex + 4 < bytes.length && bytes[segmentIndex] === 0xff) {
+        const marker = bytes[segmentIndex + 1];
+        const segmentLength = (bytes[segmentIndex + 2] << 8) | bytes[segmentIndex + 3];
+        if (marker === 0xe0 && segmentLength >= 16 &&
+            String.fromCharCode(...bytes.subarray(segmentIndex + 4, segmentIndex + 9)) === "JFIF\u0000") {
+          result = bytes.slice();
+          result[segmentIndex + 11] = 1;
+          result[segmentIndex + 12] = (dpi >> 8) & 0xff;
+          result[segmentIndex + 13] = dpi & 0xff;
+          result[segmentIndex + 14] = (dpi >> 8) & 0xff;
+          result[segmentIndex + 15] = dpi & 0xff;
+          found = true;
+          break;
+        }
+        if (marker === 0xda || segmentLength < 2) break;
+        segmentIndex += 2 + segmentLength;
+      }
+      if (!found) {
+        jfif[12] = (dpi >> 8) & 0xff;
+        jfif[13] = dpi & 0xff;
+        jfif[14] = (dpi >> 8) & 0xff;
+        jfif[15] = dpi & 0xff;
+        const joined = new Uint8Array(bytes.length + jfif.length);
+        joined.set(bytes.subarray(0, 2), 0);
+        joined.set(jfif, 2);
+        joined.set(bytes.subarray(2), 2 + jfif.length);
+        result = joined;
+      }
+      return new Blob([result], { type: "image/jpeg" });
+    }
+    return blob;
+  };
+
+  const exportImage = async () => {
     if (!image) {
       onStatus("Import an image before exporting.");
       return;
     }
+    if (outputWidth < 1 || outputHeight < 1 || outputWidth > 16000 || outputHeight > 16000) {
+      onStatus("Output dimensions must be between 1 and 16,000 pixels.");
+      return;
+    }
+    if (outputWidth * outputHeight > 100_000_000) {
+      onStatus("This output exceeds the 100-megapixel safety limit. Reduce the dimensions.");
+      return;
+    }
+    setExporting(true);
     try {
-      const preview = canvasRef.current;
-      if (!preview) return;
-      const longEdge = Math.max(preview.width, preview.height);
-      const targetLongEdge = exportSize === "original" ? longEdge : exportSize === "1080" ? 1920 : exportSize === "2k" ? 2560 : 3840;
-      const scale = targetLongEdge / longEdge;
       const output = document.createElement("canvas");
-      renderImageDocument(output, image, doc, { scale, selection: false });
-      output.toBlob((blob) => {
-        if (!blob) {
-          onStatus("Export failed. Try a smaller output size; browser canvas memory is limited.");
-          return;
+      const background = backgroundMode === "white" ? "#ffffff"
+        : backgroundMode === "black" ? "#000000"
+        : backgroundMode === "custom" ? backgroundColor
+        : exportFormat === "image/jpeg" ? "#ffffff" : null;
+
+      renderImageDocument(output, image, doc, {
+        targetWidth: outputWidth,
+        targetHeight: outputHeight,
+        resizeMode,
+        background,
+        resampling,
+        selection: false,
+      });
+
+      let blob: Blob;
+      let actualQuality = quality / 100;
+      const targetKB = Number(targetFileSizeKB);
+      if (targetFileSizeKB.trim() && Number.isFinite(targetKB) && targetKB > 0 &&
+          (exportFormat === "image/jpeg" || exportFormat === "image/webp" || exportFormat === "image/avif")) {
+        let low = 0.2;
+        let high = 0.98;
+        let best: Blob | null = null;
+        let bestQuality = low;
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          const candidateQuality = attempt === 0 ? high : (low + high) / 2;
+          const candidate = await canvasToBlob(output, exportFormat, candidateQuality);
+          if (candidate.type !== exportFormat) throw new Error("This browser does not support the selected export format.");
+          if (candidate.size <= targetKB * 1024) {
+            best = candidate;
+            bestQuality = candidateQuality;
+            low = candidateQuality;
+          } else {
+            high = candidateQuality;
+          }
         }
-        const extension = exportFormat === "image/jpeg" ? "jpg" : exportFormat === "image/webp" ? "webp" : "png";
-        downloadBlob(blob, `${imageName.replace(/\.[^.]+$/, "")}-${exportSize}-edited.${extension}`);
-        onStatus(`${targetLongEdge}px ${extension.toUpperCase()} export ready`);
-      }, exportFormat, exportFormat === "image/png" ? undefined : quality / 100);
-    } catch {
-      onStatus("The browser could not allocate this export size. Reduce the resolution and retry.");
+        if (best) {
+          blob = best;
+          actualQuality = bestQuality;
+        } else {
+          blob = await canvasToBlob(output, exportFormat, 0.2);
+          actualQuality = 0.2;
+          onStatus("Target file size could not be reached. Exporting the smallest available quality instead.");
+        }
+      } else {
+        blob = await canvasToBlob(output, exportFormat, quality / 100);
+        if (blob.type !== exportFormat) {
+          throw new Error("This browser does not support the selected export format. Choose PNG, JPEG or WebP.");
+        }
+      }
+
+      if (exportFormat === "image/png" || exportFormat === "image/jpeg") {
+        blob = await addPpiMetadata(blob);
+      }
+      const extension = exportFormat === "image/jpeg" ? "jpg"
+        : exportFormat === "image/webp" ? "webp"
+        : exportFormat === "image/avif" ? "avif" : "png";
+      const sizeLabel = (blob.size / 1024).toFixed(1) + " KB";
+      downloadBlob(blob, imageName.replace(/\.[^.]+$/, "") + "-" + outputWidth + "x" + outputHeight + "." + extension);
+      setLastExportBytes(blob.size);
+      onStatus("Export complete · " + outputWidth + " × " + outputHeight + "px · " + sizeLabel + " · " + Math.round(actualQuality * 100) + "% quality · " + ppi + " PPI");
+    } catch (error) {
+      onStatus(error instanceof Error ? error.message : "The browser could not export this image. Try a smaller size.");
+    } finally {
+      setExporting(false);
     }
   };
+
 
   const layer = selectedLayer;
 
@@ -433,14 +644,91 @@ export default function ImageStudio({ onStatus }: Props) {
       </section>
 
       <aside className="studio-properties">
-        <div className="property-tabs">
-          {(["layers", "effects", "crop", "export"] as const).map((tab) => (
+        <div className="property-tabs resize-tabs">
+          {(["resize", "layers", "effects", "crop", "export"] as const).map((tab) => (
             <button key={tab} className={imageTab === tab ? "active" : ""} onClick={() => setImageTab(tab)}>
-              {tab === "layers" ? <Layers3 size={14}/> : tab === "effects" ? <WandSparkles size={14}/> : tab === "crop" ? <Crop size={14}/> : <ArrowDownToLine size={14}/>}
+              {tab === "resize" ? <Maximize2 size={14}/> : tab === "layers" ? <Layers3 size={14}/> : tab === "effects" ? <WandSparkles size={14}/> : tab === "crop" ? <Crop size={14}/> : <ArrowDownToLine size={14}/>}
               {tab}
             </button>
           ))}
         </div>
+
+
+        {imageTab === "resize" && (
+          <div className="property-section resize-panel">
+            <div className="resize-panel-intro">
+              <div className="resize-kicker">IMAGE DIMENSIONS</div>
+              <div className="resize-source-line">{image ? "Source " + image.naturalWidth + " × " + image.naturalHeight + "px" : "Import an image to begin"}</div>
+            </div>
+            <div className="resize-dimensions-grid">
+              <label className="field-control">Width (px)<input type="number" min="1" max="16000" value={outputWidth} disabled={!image} onChange={(event) => updateOutputWidth(Number(event.target.value))}/></label>
+              <label className="field-control">Height (px)<input type="number" min="1" max="16000" value={outputHeight} disabled={!image} onChange={(event) => updateOutputHeight(Number(event.target.value))}/></label>
+            </div>
+            <button className={aspectLocked ? "aspect-lock active" : "aspect-lock"} onClick={() => setAspectLocked((value) => !value)} disabled={!image}>
+              <span>{aspectLocked ? "Aspect ratio locked" : "Aspect ratio unlocked"}</span><span className="aspect-lock-pill">{aspectLocked ? "ON" : "OFF"}</span>
+            </button>
+            <div className="ratio-readout"><span>Output ratio</span><strong>{outputHeight > 0 ? (outputWidth / outputHeight).toFixed(3) : "—"} : 1</strong></div>
+            <div className="resize-section-divider"/>
+            <div className="resize-subheading">QUICK DIMENSION PRESETS</div>
+            <div className="dimension-presets">
+              {([
+                ["Original", "original"], ["Full HD", "hd"], ["2K", "2k"], ["4K", "4k"],
+                ["Square", "square"], ["Portrait", "portrait"], ["Story", "story"],
+              ] as const).map(([label, value]) => <button key={value} onClick={() => applyDimensionPreset(value)} disabled={!image}>{label}</button>)}
+            </div>
+            <div className="resize-section-divider"/>
+            <div className="resize-subheading">PERCENTAGE RESIZE</div>
+            <div className="resize-percent-row">
+              <input aria-label="Resize percentage" type="number" min="1" max="800" value={resizePercent} onChange={(event) => setResizePercent(clamp(Number(event.target.value), 1, 800))} disabled={!image}/>
+              <span>%</span><button onClick={() => applyPercent()} disabled={!image}>Apply</button>
+            </div>
+            <div className="resize-percent-quick">
+              {[25, 50, 75, 100, 125, 200].map((value) => <button key={value} onClick={() => { setResizePercent(value); applyPercent(value); }} disabled={!image}>{value}%</button>)}
+            </div>
+            <div className="resize-section-divider"/>
+            <div className="resize-subheading">HOW TO FIT THE IMAGE</div>
+            <div className="resize-mode-options">
+              {([
+                ["contain", "Fit / contain", "Show the whole image"],
+                ["cover", "Fill / cover", "Fill the frame and crop overflow"],
+                ["stretch", "Stretch", "Force exact dimensions"],
+              ] as const).map(([value, label, help]) => (
+                <button key={value} className={resizeMode === value ? "selected" : ""} onClick={() => setResizeMode(value)} disabled={!image}>
+                  <span>{label}</span><small>{help}</small>
+                </button>
+              ))}
+            </div>
+            <div className="resize-section-divider"/>
+            <div className="resize-subheading">PRINT SIZE</div>
+            <label className="field-control">Resolution (PPI)
+              <select value={ppi} onChange={(event) => setPpi(Number(event.target.value))}>
+                {[72, 96, 150, 200, 240, 300, 600].map((value) => <option value={value} key={value}>{value} PPI</option>)}
+              </select>
+            </label>
+            <div className="print-size-card">
+              <div><span>Print width</span><strong>{(outputWidth / ppi).toFixed(2)} in</strong></div>
+              <div><span>Print height</span><strong>{(outputHeight / ppi).toFixed(2)} in</strong></div>
+              <small>Calculated from pixels ÷ PPI. PNG/JPEG exports embed this density metadata.</small>
+            </div>
+            <div className="resize-section-divider"/>
+            <div className="resize-subheading">RESAMPLING</div>
+            <label className="field-control">Interpolation
+              <select value={resampling} onChange={(event) => setResampling(event.target.value as typeof resampling)}>
+                <option value="high">High quality · browser best</option>
+                <option value="balanced">Balanced · medium smoothing</option>
+                <option value="nearest">Nearest neighbour · pixel art</option>
+              </select>
+            </label>
+            <label className="field-control">Canvas background
+              <select value={backgroundMode} onChange={(event) => setBackgroundMode(event.target.value as typeof backgroundMode)}>
+                <option value="transparent">Transparent</option><option value="white">White</option>
+                <option value="black">Black</option><option value="custom">Custom colour</option>
+              </select>
+            </label>
+            {backgroundMode === "custom" && <label className="field-control">Background colour<input type="color" value={backgroundColor} onChange={(event) => setBackgroundColor(event.target.value)}/></label>}
+            <p className="empty-hint">Contain adds background space when needed. Cover crops overflow. Stretch may distort proportions. Nearest neighbour preserves hard pixel edges.</p>
+          </div>
+        )}
 
         {imageTab === "layers" && (
           <div className="property-section">
@@ -545,7 +833,7 @@ export default function ImageStudio({ onStatus }: Props) {
           <div className="property-section">
             <div className="property-heading"><strong>Crop & framing</strong><button onClick={() => setCropRatio("original")} disabled={!image}>Reset</button></div>
             <div className="crop-ratios">
-              {(["original", "free", "1:1", "4:5", "16:9", "9:16"] as const).map((ratio) => <button key={ratio} onClick={() => setCropRatio(ratio)} disabled={!image}>{ratio === "original" ? "Original" : ratio === "free" ? "Free" : ratio}</button>)}
+              {(["original", "free", "1:1", "4:5", "3:4", "3:2", "4:3", "16:9", "9:16", "21:9"] as const).map((ratio) => <button key={ratio} onClick={() => setCropRatio(ratio)} disabled={!image}>{ratio === "original" ? "Original" : ratio === "free" ? "Free" : ratio}</button>)}
             </div>
             {([
               ["Width", "width"],
@@ -562,16 +850,39 @@ export default function ImageStudio({ onStatus }: Props) {
           </div>
         )}
 
+
         {imageTab === "export" && (
           <div className="property-section">
             <div className="property-heading"><strong>Export image</strong></div>
-            <label className="field-control">File format<select value={exportFormat} onChange={(event) => setExportFormat(event.target.value as typeof exportFormat)}><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></select></label>
-            <label className="field-control">Resolution<select value={exportSize} onChange={(event) => setExportSize(event.target.value as typeof exportSize)}><option value="original">Original resolution</option><option value="1080">Full HD · 1920px</option><option value="2k">2K · 2560px</option><option value="4k">4K · 3840px long edge</option></select></label>
-            {exportFormat !== "image/png" && <label className="range-control effect-slider"><span><b>Quality</b><output>{quality}%</output></span><input type="range" min="50" max="100" value={quality} onChange={(event) => setQuality(Number(event.target.value))}/></label>}
-            <p className="empty-hint">4K export renders at 3840px on the longest edge. Very large canvases may be limited by your device's available memory.</p>
-            <button className="primary-button export-wide" onClick={exportImage} disabled={!image}><ArrowDownToLine size={16}/> Export image</button>
+            <label className="field-control">File format
+              <select value={exportFormat} onChange={(event) => setExportFormat(event.target.value as typeof exportFormat)}>
+                <option value="image/png">PNG · lossless</option><option value="image/jpeg">JPEG · photo</option>
+                <option value="image/webp">WebP · modern web</option><option value="image/avif">AVIF · browser-dependent</option>
+              </select>
+            </label>
+            <label className="range-control effect-slider">
+              <span><b>Quality</b><output>{quality}%</output></span>
+              <input type="range" min="20" max="100" value={quality} onChange={(event) => setQuality(Number(event.target.value))} disabled={exportFormat === "image/png"}/>
+            </label>
+            <label className="field-control">Target file size (KB)
+              <input type="number" min="1" max="100000" placeholder="No target — use quality setting" value={targetFileSizeKB} onChange={(event) => setTargetFileSizeKB(event.target.value)} disabled={exportFormat === "image/png"}/>
+            </label>
+            <label className="field-control">Output colour space<select value="srgb" disabled><option value="srgb">sRGB · browser canvas</option></select></label>
+            <div className="export-facts">
+              <div><span>Output dimensions</span><strong>{outputWidth.toLocaleString()} × {outputHeight.toLocaleString()} px</strong></div>
+              <div><span>Resolution metadata</span><strong>{ppi} PPI</strong></div>
+              <div><span>Estimated print size</span><strong>{(outputWidth / ppi).toFixed(2)} × {(outputHeight / ppi).toFixed(2)} in</strong></div>
+              {sourceFile && <div><span>Original file</span><strong>{(sourceFile.size / 1024).toFixed(1)} KB</strong></div>}
+              {lastExportBytes !== null && <div><span>Last exported file</span><strong>{(lastExportBytes / 1024).toFixed(1)} KB</strong></div>}
+            </div>
+            <p className="empty-hint">PNG and JPEG include the selected PPI density metadata. Canvas export re-encodes the image and removes original EXIF and embedded ICC metadata; output uses the browser's sRGB canvas pipeline. AVIF depends on browser encoder support.</p>
+            {exporting && <div className="export-progress"><span>Preparing export…</span><i/></div>}
+            <button className="primary-button export-wide" onClick={() => void exportImage()} disabled={!image || exporting}>
+              <ArrowDownToLine size={16}/> {exporting ? "Exporting…" : "Export " + outputWidth + " × " + outputHeight}
+            </button>
           </div>
         )}
+
       </aside>
 
       <input ref={baseInputRef} type="file" accept="image/*" hidden onChange={(event) => loadBaseImage(event.target.files?.[0])}/>
