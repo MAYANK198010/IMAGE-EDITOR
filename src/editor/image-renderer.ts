@@ -286,6 +286,7 @@ export function renderImageDocument(
     targetWidth?: number;
     targetHeight?: number;
     resizeMode?: "contain" | "cover" | "stretch";
+    alignment?: "center" | "top" | "bottom" | "left" | "right";
     background?: string | null;
     resampling?: "nearest" | "balanced" | "high";
     selection?: boolean;
@@ -428,13 +429,14 @@ export function renderImageDocument(
         : Math.min(targetWidth / workingCanvas.width, targetHeight / workingCanvas.height);
       const drawWidth = workingCanvas.width * factor;
       const drawHeight = workingCanvas.height * factor;
-      outputContext.drawImage(
-        workingCanvas,
-        (targetWidth - drawWidth) / 2,
-        (targetHeight - drawHeight) / 2,
-        drawWidth,
-        drawHeight,
-      );
+      const alignment = options.alignment ?? "center";
+      const offsetX = alignment === "left" ? 0
+        : alignment === "right" ? targetWidth - drawWidth
+        : (targetWidth - drawWidth) / 2;
+      const offsetY = alignment === "top" ? 0
+        : alignment === "bottom" ? targetHeight - drawHeight
+        : (targetHeight - drawHeight) / 2;
+      outputContext.drawImage(workingCanvas, offsetX, offsetY, drawWidth, drawHeight);
     }
   }
 
